@@ -13,15 +13,15 @@
   Case, dashes, underscores, spaces, camelCase and Hebrew all work.
 
 The list of sims and their search keywords are read from ../../index.html (SIMS and KEYWORDS),
-so the numbers and search stay in step with the book page. Rebuild and push after changing them:
+so the numbers and search stay in step with the hub page. Rebuild and push after changing them:
     python3 build.py <out-dir>
 """
 import json, re, sys, shutil, unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
-BOOK = "https://science-of-awe.com/book/"
-INDEX_HTML = Path(__file__).resolve().parents[2] / "index.html"
+BOOK = "https://science-of-awe.com/"  # the book folder moved to the web root (2026-11-12)
+INDEX_HTML = Path(__file__).resolve().parents[3] / "index.html"   # the hub page at the repo root
 
 # Extra spellings that go straight to one sim when the search alone would not find it
 # (glued words, abbreviations, old folder names). Keyed by href as in index.html.
@@ -75,14 +75,19 @@ def read_sims():
     block = html.split("const SIMS = [", 1)[1].split("];", 1)[0]
     sims = []
     for obj in re.findall(r"\{(.*?)\}", block, re.S):
-        get = lambda f: re.search(f + r':\s*"((?:[^"\\]|\\.)*)"', obj, re.S).group(1)
-        sims.append({"href": get("href"), "name": get("name"), "blurb": get("blurb")})
+        if not re.search(r'"?href"?\s*:', obj):
+            continue
+        get = lambda f: re.search(r'"?' + f + r'"?:\s*"((?:[^"\\]|\\.)*)"', obj, re.S).group(1)
+        sims.append({"href": get("href"), "name": get("name"), "blurb": get("blurb"),
+                     "soon": bool(re.search(r"\bsoon:\s*true", obj))})
     kw_block = html.split("const KEYWORDS = {", 1)[1].split("};", 1)[0]
     kws = dict(re.findall(r'"([^"]+)":\s*"([^"]*)"', kw_block))
     for s in sims:
         path_words = re.sub(r"^.*?//[^/]+|guidance|[-/]", " ", s["href"])
         s["words"] = sorted(set(norm(" ".join([s["name"], s["blurb"], kws.get(s["href"], ""), path_words])).split()))
         s["url"] = s["href"] if s["href"].startswith("http") else BOOK + s["href"]
+        if s["soon"]:   # same as destination() in index.html: the under-construction page
+            s["url"] = BOOK + "under-construction/index.html?sim=" + quote(s["name"])
     return sims
 
 
@@ -114,7 +119,7 @@ def main(out):
                 sys.exit(f"alias clash: {a!r}")
             extra[key(a)] = i
     if set(EXTRA) - {s["href"] for s in sims}:
-        sys.exit(f"EXTRA has hrefs not in index.html: {set(EXTRA) - {s['href'] for s in sims}}")
+        print(f"note: EXTRA hrefs no longer in index.html (ignored): {set(EXTRA) - {s['href'] for s in sims}}")
 
     def resolve(path_words):
         k = path_words.replace(" ", "")
